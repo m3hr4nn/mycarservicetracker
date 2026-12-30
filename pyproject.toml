@@ -1,6 +1,7 @@
 [project]
 name = "mycarservicetracker"
-version = "0.1.0"
+version = "1.0.0"
+description = "Bilingual Persian/English Telegram car service tracker with glass widgets on Cloudflare Workers"
 requires-python = ">=3.11"
 dependencies = ["tzdata"]
 

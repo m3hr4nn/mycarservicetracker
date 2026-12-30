@@ -9,16 +9,20 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from .bot import handle_update
-from .reminders import DUE_REMINDERS, reminder_text
+from .reminders import CLAIM_REMINDER, DUE_REMINDERS, reminder_entries
+from .schedule import date_of_timestamp
 from .storage import LocalChatDatabase, open_database
 
 LOG = logging.getLogger(__name__)
+REMINDER_RETRY_SECONDS = 300
+ALLOWED_UPDATES = ["message", "callback_query", "widget_query"]
 
 
 class TelegramError(Exception):
-    def __init__(self, code=None, retry_after=0):
+    def __init__(self, code=None, retry_after=0, description=""):
         self.code = code
         self.retry_after = retry_after
+        self.description = description
         super().__init__(f"Telegram API error ({code or 'connection failure'})")
 
 
@@ -40,37 +44,55 @@ class Telegram:
                 except (ValueError, OSError):
                     details = {}
             retry_after = details.get("parameters", {}).get("retry_after", 0)
-            raise TelegramError(error.code, retry_after) from None
+            raise TelegramError(error.code, retry_after, details.get("description", "")) from None
         except (URLError, OSError, ValueError):
             raise TelegramError() from None
         if not payload["ok"]:
             raise TelegramError(
-                payload.get("error_code"), payload.get("parameters", {}).get("retry_after", 0)
+                payload.get("error_code"),
+                payload.get("parameters", {}).get("retry_after", 0),
+                payload.get("description", ""),
             )
-        return payload["result"]
+        return payload.get("result")
+
+
+def deliver(telegram, entry, depth=0):
+    """Send one outbox entry; fall back to rich text, then plain text."""
+    try:
+        telegram.call(entry["method"], **entry["params"])
+        return 200
+    except TelegramError as error:
+        if error.code == 400 and "message is not modified" in (error.description or "").lower():
+            return 200
+        fallback = entry.get("fallback")
+        if fallback and error.code != 429 and depth < 4:
+            return deliver(telegram, fallback, depth + 1)
+        LOG.warning("%s failed: %s", entry["method"], error)
+        return error.code
 
 
 def deliver_reminders(database, telegram, now):
-    reminders = database.execute(DUE_REMINDERS, (now,)).fetchall()
-    for reminder in reminders:
-        text = reminder_text(reminder)
-        try:
-            telegram.call("sendMessage", chat_id=reminder["chat_id"], text=text)
-        except TelegramError as error:
-            LOG.warning("Reminder %s: %s", reminder["service_id"], error)
-            with database:
-                if error.code == 403:
-                    database.execute("UPDATE reminders SET failed_at = ? WHERE service_id = ?",
-                                     (now, reminder["service_id"]))
-                else:
-                    database.execute("UPDATE reminders SET retry_at = ? WHERE service_id = ?",
-                                     (now + max(300, error.retry_after), reminder["service_id"]))
-            if error.code in (None, 429):
-                break
-        else:
-            with database:
-                database.execute("UPDATE reminders SET sent_at = ? WHERE service_id = ?",
-                                 (now, reminder["service_id"]))
+    today = date_of_timestamp(now)
+    rows = database.execute(DUE_REMINDERS, (now,)).fetchall()
+    for row in rows:
+        service_id = row["service_id"]
+        lease_until = now + REMINDER_RETRY_SECONDS
+        with database:
+            claim = database.execute(CLAIM_REMINDER, (lease_until, service_id, now)).fetchone()
+        if claim is None:
+            continue
+        status = deliver(telegram, reminder_entries(row, today)[0])
+        with database:
+            if status == 200:
+                database.execute(
+                    "UPDATE reminders SET sent_at = ? WHERE service_id = ?", (now, service_id)
+                )
+            elif status == 403:
+                database.execute(
+                    "UPDATE reminders SET failed_at = ? WHERE service_id = ?", (now, service_id)
+                )
+        if status in (None, 429):
+            break
 
 
 def run(database, telegram):
@@ -79,7 +101,10 @@ def run(database, telegram):
         deliver_reminders(database, telegram, int(time.time()))
         try:
             updates = telegram.call(
-                "getUpdates", offset=offset, timeout=15, allowed_updates=["message", "callback_query"]
+                "getUpdates",
+                offset=offset,
+                timeout=15,
+                allowed_updates=ALLOWED_UPDATES,
             )
         except TelegramError as error:
             if error.code in (401, 404, 409):
@@ -93,17 +118,18 @@ def run(database, telegram):
             next_offset = update["update_id"] + 1
             if next_offset <= offset:
                 continue
-            with database:
-                outbox = asyncio.run(handle_update(LocalChatDatabase(database), update))
-                database.execute("UPDATE polling SET next_update = ?", (next_offset,))
+            try:
+                with database:
+                    outbox = asyncio.run(handle_update(LocalChatDatabase(database), update))
+                    database.execute("UPDATE polling SET next_update = ?", (next_offset,))
+            except Exception:
+                LOG.exception("Failed to handle update %s", update.get("update_id"))
+                continue
             offset = next_offset
-            for method, params in outbox:
-                try:
-                    telegram.call(method, **params)
-                except TelegramError as error:
-                    LOG.warning("%s: %s", method, error)
-                    if error.retry_after:
-                        time.sleep(error.retry_after)
+            for entry in outbox:
+                status = deliver(telegram, entry)
+                if status == 429:
+                    time.sleep(2)
 
 
 def main():

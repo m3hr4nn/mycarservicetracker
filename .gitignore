@@ -11,3 +11,5 @@ __pycache__/
 .wrangler/
 python_modules/
 node_modules/
+pylock.toml
+uv.lock

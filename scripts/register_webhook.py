@@ -28,7 +28,7 @@ def main():
     params = {
         "url": url,
         "secret_token": secret,
-        "allowed_updates": ["message", "callback_query"],
+        "allowed_updates": ["message", "callback_query", "widget_query"],
         "max_connections": 1,
     }
     request = Request(
