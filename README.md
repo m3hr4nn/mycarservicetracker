@@ -1,6 +1,6 @@
 # My Car Service Tracker | دفترچهٔ سرویس خودرو
 
-**Version 1.0.0** · A bilingual Persian/English Telegram bot for tracking car services and reminders, running on Cloudflare Workers (Python) with D1.
+**Version 1.0.1** · A bilingual Persian/English Telegram bot for tracking car services and reminders, running on Cloudflare Workers (Python) with D1.
 
 یک ربات تلگرام دوزبانه (فارسی/انگلیسی) برای ثبت سرویس‌های خودرو و یادآوری آن‌ها؛ روی Cloudflare Workers با Python و پایگاه‌دادهٔ D1.
 
@@ -88,6 +88,8 @@ The Worker uses Telegram webhooks, D1 for storage and a Cron Trigger that checks
    ```
 
 4. Open [@MyCarServiceTrackerBot](https://t.me/MyCarServiceTrackerBot) and send `/start`. On the first update after a deployment the Worker also refreshes the webhook's `allowed_updates` to include `widget_query` and publishes the bot commands, so widgets start working immediately.
+
+If the repository is connected to **Workers Builds** (the Cloudflare GitHub integration), set the deploy command to `uv run pywrangler deploy` — the default `npx wrangler deploy` does not run `pywrangler sync` for Python Workers. `pyproject.toml` declares an explicit setuptools package list so Workers Builds' automatic `pip install .` dependency step succeeds.
 
 [Python Workers](https://developers.cloudflare.com/workers/languages/python/) · [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/) · [Worker secrets](https://developers.cloudflare.com/workers/configuration/secrets/) · [Telegram widgets](https://core.telegram.org/bots/widgets) · [Bot API](https://core.telegram.org/bots/api)
 

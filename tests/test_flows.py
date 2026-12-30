@@ -167,6 +167,20 @@ class WidgetAssetTests(unittest.TestCase):
                 f"ASCII digit in fa.{key}: {value}",
             )
 
+    def test_packaging_metadata_supports_workers_builds(self):
+        import tomllib
+        from pathlib import Path
+
+        root = Path(__file__).resolve().parent.parent
+        data = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+        # Workers Builds runs `pip install .`; without an explicit package list
+        # setuptools flat-layout discovery fails on multiple top-level dirs.
+        self.assertIn("build-system", data)
+        self.assertEqual(data["build-system"]["build-backend"], "setuptools.build_meta")
+        self.assertEqual(data["tool"]["setuptools"]["packages"], ["car_tracker"])
+        self.assertRegex(data["project"]["version"], r"^\d+\.\d+\.\d+$")
+        self.assertIn("workers-py", " ".join(data["dependency-groups"]["dev"]))
+
     def test_language_toggle_shows_the_other_languages_own_name(self):
         fa_labels = [b["label"] for b in all_buttons(views.home_view("fa", [], {}, TODAY).state)]
         en_labels = [b["label"] for b in all_buttons(views.home_view("en", [], {}, TODAY).state)]

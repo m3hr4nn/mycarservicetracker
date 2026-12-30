@@ -1,9 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "mycarservicetracker"
-version = "1.0.0"
+version = "1.0.1"
 description = "Bilingual Persian/English Telegram car service tracker with glass widgets on Cloudflare Workers"
 requires-python = ">=3.11"
 dependencies = ["tzdata"]
 
 [dependency-groups]
 dev = ["workers-py>=1.9", "workers-runtime-sdk"]
+
+# Explicit package list: Workers Builds runs `pip install .` before deploying,
+# and setuptools' flat-layout auto-discovery would otherwise fail on the
+# multiple top-level directories (car_tracker, migrations, scripts, tests).
+[tool.setuptools]
+packages = ["car_tracker"]
