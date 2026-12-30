@@ -1,0 +1,108 @@
+from datetime import date
+
+DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+PERSIAN_DIGITS = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+
+MESSAGES = {
+    "en": {
+        "welcome": "Track your cars and service history. What would you like to do?",
+        "register": "Register a car",
+        "log": "Add a service",
+        "history": "Service history",
+        "language": "Language / زبان",
+        "language_prompt": "Choose your language / زبان خود را انتخاب کنید",
+        "car_name": "Enter a name for your car, such as Peugeot 206 (up to 60 characters).",
+        "car_saved": "Car registered: {car}",
+        "choose_car": "Choose a car by its number.",
+        "no_cars": "Register a car first.",
+        "service_kind": "What service did you do?",
+        "oil": "Engine oil change",
+        "coolant": "Coolant / antifreeze change",
+        "other": "Other service",
+        "service_name": "Enter the service name (up to 80 characters).",
+        "service_date": "Enter the Gregorian service date as YYYY-MM-DD, or choose Today.",
+        "today": "Today",
+        "odometer": "Enter the odometer reading in kilometres, or skip.",
+        "notes": "Enter any notes (up to 300 characters), or skip.",
+        "skip": "Skip",
+        "months": "How many months after the service should I remind you? Enter 1–120, or choose No reminder.",
+        "suggested": "{months} months",
+        "none": "No reminder",
+        "confirm_prompt": "{car} · {service}\nService date: {serviced_on}\nReminder: {due_on} at 09:00 Tehran time\n\nSave this service and schedule the reminder?",
+        "confirm": "Confirm reminder",
+        "save_only": "Save without reminder",
+        "saved": "Service saved.",
+        "scheduled": "Service saved. Reminder scheduled for {due_on} at 09:00 Tehran time.",
+        "expired": "This confirmation has expired. Use the current prompt or start again from the menu.",
+        "invalid": "Please use one of the options or enter a value in the requested format.",
+        "cancel": "Cancel",
+        "cancelled": "Entry cancelled.",
+        "empty_history": "No services recorded for {car} yet.",
+        "history_title": "Service history · {car}",
+        "record": "{date} · {service}",
+        "km": "{odometer} km",
+        "previous": "Previous",
+        "next": "Next",
+        "reminder_oil": "Check the engine oil and the distance driven since the oil change.",
+        "reminder_coolant": "Reminder to change the coolant / antifreeze.",
+        "reminder_other": "Time to check whether this service is due again.",
+        "reminder": "{car} · {service}\n{action}\nLast service: {date}",
+        "last_odometer": "Odometer at last service: {reading}",
+    },
+    "fa": {
+        "welcome": "خودروها و سوابق سرویس را اینجا ثبت کنید. چه کاری می‌خواهید انجام دهید؟",
+        "register": "ثبت خودرو",
+        "log": "ثبت سرویس",
+        "history": "سوابق سرویس",
+        "language": "Language / زبان",
+        "language_prompt": "Choose your language / زبان خود را انتخاب کنید",
+        "car_name": "نام خودرو را وارد کنید، مثلاً پژو ۲۰۶ (حداکثر ۶۰ نویسه).",
+        "car_saved": "خودرو ثبت شد: {car}",
+        "choose_car": "خودرو را با شماره‌اش انتخاب کنید.",
+        "no_cars": "ابتدا یک خودرو ثبت کنید.",
+        "service_kind": "چه سرویسی انجام دادید؟",
+        "oil": "تعویض روغن موتور",
+        "coolant": "تعویض مایع خنک‌کننده / ضدیخ",
+        "other": "سرویس دیگر",
+        "service_name": "نام سرویس را وارد کنید (حداکثر ۸۰ نویسه).",
+        "service_date": "تاریخ میلادی سرویس را به شکل ۲۰۲۶-۱۲-۳۰ وارد کنید یا «امروز» را بزنید.",
+        "today": "امروز",
+        "odometer": "عدد کیلومترشمار خودرو را به کیلومتر وارد کنید یا از این مرحله بگذرید.",
+        "notes": "یادداشت سرویس را وارد کنید (حداکثر ۳۰۰ نویسه) یا از این مرحله بگذرید.",
+        "skip": "رد کردن",
+        "months": "چند ماه بعد از سرویس یادآوری کنم؟ عددی بین ۱ تا ۱۲۰ وارد کنید یا «بدون یادآوری» را بزنید.",
+        "suggested": "{months} ماه",
+        "none": "بدون یادآوری",
+        "confirm_prompt": "{car} · {service}\nتاریخ سرویس (میلادی): {serviced_on}\nیادآوری: {due_on} ساعت ۰۹:۰۰ به وقت تهران\n\nسرویس ثبت و یادآوری تنظیم شود؟",
+        "confirm": "تأیید یادآوری",
+        "save_only": "ثبت بدون یادآوری",
+        "saved": "سرویس ثبت شد.",
+        "scheduled": "سرویس ثبت شد. یادآوری برای {due_on} ساعت ۰۹:۰۰ به وقت تهران تنظیم شد.",
+        "expired": "این تأیید منقضی شده است. از پیام جدید استفاده کنید یا از منو دوباره شروع کنید.",
+        "invalid": "یکی از گزینه‌ها را انتخاب کنید یا مقدار را در قالب خواسته‌شده وارد کنید.",
+        "cancel": "لغو",
+        "cancelled": "ثبت لغو شد.",
+        "empty_history": "هنوز سرویسی برای {car} ثبت نشده است.",
+        "history_title": "سوابق سرویس · {car}",
+        "record": "{date} · {service}",
+        "km": "{odometer} کیلومتر",
+        "previous": "قبلی",
+        "next": "بعدی",
+        "reminder_oil": "سطح روغن موتور و مسافت طی‌شده از زمان تعویض روغن را بررسی کنید.",
+        "reminder_coolant": "یادآوری برای تعویض مایع خنک‌کننده / ضدیخ.",
+        "reminder_other": "بررسی کنید آیا زمان انجام دوبارهٔ این سرویس رسیده است.",
+        "reminder": "{car} · {service}\n{action}\nآخرین سرویس (میلادی): {date}",
+        "last_odometer": "کیلومترشمار در آخرین سرویس: {reading}",
+    },
+}
+
+
+def tr(language, key, **values):
+    return MESSAGES[language][key].format(**values)
+
+
+def display_number(language, value):
+    if isinstance(value, date):
+        value = value.isoformat()
+    value = str(value)
+    return value.translate(PERSIAN_DIGITS) if language == "fa" else value
