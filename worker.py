@@ -4,8 +4,6 @@ import logging
 import time
 from urllib.parse import urlsplit
 
-from js import JSON, Reflect
-from pyodide.ffi import to_js
 from workers import Response, WorkerEntrypoint, fetch
 
 from car_tracker.bot import handle_update
@@ -22,16 +20,14 @@ class D1:
         self.pending = []
 
     def statement(self, sql, params):
-        prepared = self.database.prepare(sql)
-        return Reflect.apply(prepared.bind, prepared, JSON.parse(json.dumps(params)))
+        return self.database.prepare(sql).bind(*params)
 
     async def one(self, sql, params):
-        row = await self.statement(sql, params).first()
-        return row.to_py() if row is not None else None
+        return await self.statement(sql, params).first()
 
     async def all(self, sql, params):
         result = await self.statement(sql, params).all()
-        return result.results.to_py()
+        return result["results"]
 
     async def run(self, sql, params):
         await self.statement(sql, params).run()
@@ -40,7 +36,7 @@ class D1:
         self.pending.append(self.statement(sql, params))
 
     async def commit(self):
-        await self.database.batch(to_js(self.pending))
+        await self.database.batch(self.pending)
 
 
 class Telegram:
@@ -162,8 +158,8 @@ class Default(WorkerEntrypoint):
         try:
             database = D1(self.env.DB.withSession("first-primary"))
             await receive_update(database, Telegram(token), update)
-        except Exception:
-            LOG.error("Unable to process Telegram update")
+        except Exception as error:
+            LOG.error("Unable to process Telegram update (%s)", type(error).__name__)
             return Response("Update unavailable", status=503)
         return Response("OK")
 
