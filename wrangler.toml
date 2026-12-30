@@ -1,0 +1,14 @@
+name = "mycarservicetracker"
+main = "worker.py"
+compatibility_date = "2026-12-30"
+compatibility_flags = ["python_workers"]
+workers_dev = true
+preview_urls = false
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "mycarservicetracker"
+database_id = "d9127834-83c9-48d5-8d22-8e9ad24e4827"

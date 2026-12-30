@@ -1,0 +1,8 @@
+[project]
+name = "mycarservicetracker"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["tzdata"]
+
+[dependency-groups]
+dev = ["workers-py>=1.9", "workers-runtime-sdk"]

@@ -49,3 +49,17 @@ def open_database(path):
     database.execute("PRAGMA foreign_keys = ON")
     database.executescript(SCHEMA)
     return database
+
+
+class LocalChatDatabase:
+    def __init__(self, database):
+        self.database = database
+
+    async def one(self, sql, params):
+        return self.database.execute(sql, params).fetchone()
+
+    async def all(self, sql, params):
+        return self.database.execute(sql, params).fetchall()
+
+    def write(self, sql, params):
+        self.database.execute(sql, params)

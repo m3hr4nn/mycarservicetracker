@@ -31,15 +31,14 @@ def odometer_text(language, odometer):
 
 
 class Chat:
-    def __init__(self, database, chat_id, language_hint):
+    def __init__(self, database, chat_id, language_hint, driver):
         self.database = database
         self.id = chat_id
         self.outbox = []
-        driver = database.execute("SELECT * FROM drivers WHERE chat_id = ?", (chat_id,)).fetchone()
         self.is_new = driver is None
         if self.is_new:
             self.language = "fa" if language_hint.split("-")[0] == "fa" else "en"
-            database.execute("INSERT INTO drivers VALUES (?, ?, NULL)", (chat_id, self.language))
+            database.write("INSERT INTO drivers VALUES (?, ?, NULL)", (chat_id, self.language))
             self.draft = {}
         else:
             self.language = driver["language"]
@@ -59,7 +58,7 @@ class Chat:
 
     def set_draft(self, step=None, **values):
         self.draft = {"step": step, **values} if step else {}
-        self.database.execute(
+        self.database.write(
             "UPDATE drivers SET draft = ? WHERE chat_id = ?",
             (json.dumps(self.draft) if self.draft else None, self.id),
         )
@@ -76,10 +75,10 @@ class Chat:
             [self.text("history"), self.text("language")],
         ]))
 
-    def choose_car(self, purpose):
-        cars = self.database.execute(
+    async def choose_car(self, purpose):
+        cars = await self.database.all(
             "SELECT id, name FROM cars WHERE chat_id = ? ORDER BY id", (self.id,)
-        ).fetchall()
+        )
         if not cars:
             self.menu(self.text("no_cars"))
             return
@@ -91,19 +90,19 @@ class Chat:
         options = [self.number(car["id"]) for car in cars] if len(cars) <= 6 else []
         self.prompt("choose_car", options)
 
-    def car(self, car_id):
-        return self.database.execute(
+    async def car(self, car_id):
+        return await self.database.one(
             "SELECT * FROM cars WHERE id = ? AND chat_id = ?", (car_id, self.id)
-        ).fetchone()
+        )
 
-    def history(self, car, page=0):
-        services = self.database.execute(
+    async def history(self, car, page=0):
+        services = await self.database.all(
             """
             SELECT * FROM services WHERE car_id = ?
             ORDER BY serviced_on DESC, id DESC LIMIT ? OFFSET ?
             """,
             (car["id"], PAGE_SIZE + 1, page * PAGE_SIZE),
-        ).fetchall()
+        )
         if not services:
             self.send(self.text("empty_history", car=car["name"]))
             return
@@ -125,9 +124,12 @@ class Chat:
             buttons.append((self.text("next"), f"history:{car['id']}:{page + 1}"))
         self.send("\n\n".join(lines), inline_keyboard([buttons]) if buttons else None)
 
-    def save_service(self, due_on=None):
+    async def save_service(self, due_on=None):
         draft = self.draft
-        cursor = self.database.execute(
+        if not await self.car(draft["car_id"]):
+            self.menu(self.text("expired"))
+            return
+        self.database.write(
             """
             INSERT INTO services (car_id, kind, name, serviced_on, odometer, notes)
             SELECT id, ?, ?, ?, ?, ? FROM cars WHERE id = ? AND chat_id = ?
@@ -135,22 +137,23 @@ class Chat:
             (draft["kind"], draft["name"], draft["serviced_on"], draft["odometer"],
              draft["notes"], draft["car_id"], self.id),
         )
-        if not cursor.rowcount:
-            self.menu(self.text("expired"))
-            return
         if due_on is None:
             self.menu(self.text("saved"))
             return
         due_at = reminder_timestamp(due_on)
-        self.database.execute(
-            "INSERT INTO reminders (service_id, due_at, retry_at) VALUES (?, ?, ?)",
-            (cursor.lastrowid, due_at, due_at),
+        # The service insert and this lookup execute together in a transaction.
+        self.database.write(
+            """
+            INSERT INTO reminders (service_id, due_at, retry_at)
+            SELECT MAX(id), ?, ? FROM services WHERE car_id = ?
+            """,
+            (due_at, due_at, draft["car_id"]),
         )
         self.menu(self.text("scheduled", due_on=self.number(due_on)))
 
-    def confirm_prompt(self):
+    async def confirm_prompt(self):
         draft = self.draft
-        car = self.car(draft["car_id"])
+        car = await self.car(draft["car_id"])
         self.send(self.text(
             "confirm_prompt", car=car["name"], service=service_name(self.language, draft),
             serviced_on=self.number(draft["serviced_on"]), due_on=self.number(draft["due_on"]),
@@ -159,29 +162,29 @@ class Chat:
             (self.text("save_only"), f"save:{draft['nonce']}"),
         ]]))
 
-    def on_callback(self, data):
+    async def on_callback(self, data):
         if data in ("lang:en", "lang:fa"):
             self.language = data.split(":")[1]
-            self.database.execute(
+            self.database.write(
                 "UPDATE drivers SET language = ? WHERE chat_id = ?", (self.language, self.id)
             )
             self.menu()
             return
         history = re.fullmatch(r"history:([0-9]{1,18}):([0-9]{1,9})", data)
         if history:
-            car = self.car(int(history[1]))
+            car = await self.car(int(history[1]))
             if car:
-                self.history(car, int(history[2]))
+                await self.history(car, int(history[2]))
             return
         nonce = self.draft.get("nonce")
         if nonce and data == f"confirm:{nonce}":
-            self.save_service(date.fromisoformat(self.draft["due_on"]))
+            await self.save_service(date.fromisoformat(self.draft["due_on"]))
         elif nonce and data == f"save:{nonce}":
-            self.save_service()
+            await self.save_service()
         else:
             self.send(self.text("expired"))
 
-    def on_message(self, message):
+    async def on_message(self, message):
         command = message.split(maxsplit=1)[0].split("@")[0] if message.startswith("/") else ""
         if self.is_new or command == "/language" or message == self.text("language"):
             self.set_draft()
@@ -197,27 +200,27 @@ class Chat:
                 self.set_draft("car_name")
                 self.prompt("car_name")
             elif message in (self.text("log"), self.text("history")):
-                self.choose_car("log" if message == self.text("log") else "history")
+                await self.choose_car("log" if message == self.text("log") else "history")
             else:
                 self.menu()
-        elif not self.advance(message):
+        elif not await self.advance(message):
             self.send(self.text("invalid"))
 
-    def advance(self, message):
+    async def advance(self, message):
         step = self.draft["step"]
         fields = {key: value for key, value in self.draft.items() if key != "step"}
         number = message.translate(DIGITS)
 
         if step == "car_name" and 1 <= len(message) <= 60:
-            self.database.execute("INSERT INTO cars (chat_id, name) VALUES (?, ?)", (self.id, message))
+            self.database.write("INSERT INTO cars (chat_id, name) VALUES (?, ?)", (self.id, message))
             self.menu(self.text("car_saved", car=message))
         elif step == "choose_car" and re.fullmatch(r"[0-9]{1,18}", number):
-            car = self.car(int(number))
+            car = await self.car(int(number))
             if not car:
                 return False
             if fields["purpose"] == "history":
                 self.menu()
-                self.history(car)
+                await self.history(car)
             else:
                 self.set_draft("service_kind", car_id=car["id"])
                 self.prompt("service_kind", [self.text(kind) for kind in SERVICE_KINDS])
@@ -263,9 +266,9 @@ class Chat:
             options = [self.text("suggested", months=self.number(suggested))] if suggested else []
             self.prompt("months", [*options, self.text("none")])
         elif step == "months":
-            return self.offer_reminder(message, number, fields)
+            return await self.offer_reminder(message, number, fields)
         elif step == "confirm":
-            self.confirm_prompt()
+            await self.confirm_prompt()
         else:
             return False
         return True
@@ -274,9 +277,9 @@ class Chat:
         self.set_draft("service_date", **fields)
         self.prompt("service_date", [self.text("today")])
 
-    def offer_reminder(self, message, number, fields):
+    async def offer_reminder(self, message, number, fields):
         if message == self.text("none"):
-            self.save_service()
+            await self.save_service()
             return True
         suggested = DEFAULT_MONTHS.get(fields["kind"])
         if suggested and message == self.text("suggested", months=self.number(suggested)):
@@ -287,21 +290,23 @@ class Chat:
             return False
         due_on = reminder_date(date.fromisoformat(fields["serviced_on"]), months)
         self.set_draft("confirm", due_on=due_on.isoformat(), nonce=uuid4().hex, **fields)
-        self.confirm_prompt()
+        await self.confirm_prompt()
         return True
 
 
-def handle_update(database, update):
+async def handle_update(database, update):
     callback = update.get("callback_query")
     message = callback.get("message", {}) if callback else update.get("message", {})
     sender = callback["from"] if callback else message.get("from", {})
     chat_info = message.get("chat", {})
     if chat_info.get("type") != "private" or chat_info.get("id") != sender.get("id"):
         return []
-    chat = Chat(database, chat_info["id"], sender.get("language_code", "en"))
+    chat_id = chat_info["id"]
+    driver = await database.one("SELECT * FROM drivers WHERE chat_id = ?", (chat_id,))
+    chat = Chat(database, chat_id, sender.get("language_code", "en"), driver)
     if callback:
         chat.outbox.append(("answerCallbackQuery", {"callback_query_id": callback["id"]}))
-        chat.on_callback(callback.get("data", ""))
+        await chat.on_callback(callback.get("data", ""))
     else:
-        chat.on_message((message.get("text") or "").strip())
+        await chat.on_message((message.get("text") or "").strip())
     return chat.outbox
